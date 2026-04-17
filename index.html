@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة مختبر البناء الضوئي التفاعلية</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap');
+
+        * { box-sizing: border-box; font-family: 'Cairo', sans-serif; }
+
+        body {
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: linear-gradient(to bottom, #4facfe 0%, #00f2fe 100%);
+            transition: all 1.5s ease;
+            overflow: hidden;
+            color: #2d3436;
+        }
+
+        /* وضع الليل */
+        body.night {
+            background: linear-gradient(to bottom, #1e3c72 0%, #2a5298 100%);
+            color: white;
+        }
+
+        /* لوحة التحكم العلوي */
+        #ui-panel {
+            width: 100%;
+            max-width: 600px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border-radius: 0 0 30px 30px;
+            display: flex;
+            justify-content: space-around;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            z-index: 100;
+        }
+
+        .stat { text-align: center; }
+        .bar-container {
+            width: 150px;
+            height: 12px;
+            background: #eee;
+            border-radius: 10px;
+            margin-top: 5px;
+            overflow: hidden;
+            border: 1px solid #636e72;
+        }
+        .bar-fill { height: 100%; width: 0%; transition: 0.4s; }
+
+        /* منطقة التفاعل */
+        #game-area {
+            flex-grow: 1;
+            width: 100%;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            padding-bottom: 80px;
+        }
+
+        #plant {
+            font-size: 100px;
+            cursor: pointer;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            user-select: none;
+            filter: drop-shadow(0 10px 10px rgba(0,0,0,0.2));
+            z-index: 50;
+        }
+
+        .resource {
+            position: absolute;
+            font-size: 40px;
+            cursor: pointer;
+            z-index: 10;
+            animation: fall linear forwards;
+            filter: drop-shadow(0 4px 4px rgba(0,0,0,0.1));
+        }
+
+        @keyframes fall {
+            from { transform: translateY(-100px); }
+            to { transform: translateY(70vh); }
+        }
+
+        /* المعادلة والأزرار */
+        #info-box {
+            background: rgba(0,0,0,0.6);
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+            font-size: 1.1rem;
+            text-align: center;
+        }
+
+        .btn-toggle {
+            padding: 12px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            border: none;
+            border-radius: 50px;
+            background: #2d3436;
+            color: white;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            transition: 0.3s;
+            margin-bottom: 20px;
+        }
+        .btn-toggle:hover { transform: scale(1.05); background: #000; }
+
+        /* شاشة الفوز */
+        #win-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            text-align: center;
+        }
+        .win-card {
+            background: white;
+            color: #333;
+            padding: 40px;
+            border-radius: 20px;
+            max-width: 400px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="win-overlay">
+        <div class="win-card">
+            <h1 style="color: #2ecc71;">مبروك! 🌟</h1>
+            <p style="font-size: 1.2rem;">لقد نجحت ونمت النبتة بطريقة جميلة!</p>
+            <button class="btn-toggle" onclick="location.reload()">العب مرة أخرى</button>
+        </div>
+    </div>
+
+    <div id="ui-panel">
+        <div class="stat">
+            <div>مخزون السكر (الغذاء) 🍎</div>
+            <div class="bar-container"><div id="sugar-bar" class="bar-fill" style="background: #f1c40f;"></div></div>
+        </div>
+        <div class="stat">
+            <div>مستوى النمو 🌱</div>
+            <div class="bar-container"><div id="growth-bar" class="bar-fill" style="background: #2ecc71;"></div></div>
+        </div>
+    </div>
+
+    <div id="info-box">
+        <span id="formula-text">6CO₂ + 6H₂O + الضوء ⮕ سكر + أكسجين</span>
+    </div>
+
+    <div id="game-area">
+        <div id="plant" onclick="handlePlantClick()">🌱</div>
+    </div>
+
+    <button class="btn-toggle" id="mode-btn" onclick="toggleMode()">تحويل إلى وضع الليل 🌙</button>
+
+    <script>
+        let state = {
+            sugar: 0,
+            growth: 0,
+            isNight: false,
+            isFinished: false
+        };
+
+        const plant = document.getElementById('plant');
+        const sugarBar = document.getElementById('sugar-bar');
+        const growthBar = document.getElementById('growth-bar');
+        const formulaText = document.getElementById('formula-text');
+        const modeBtn = document.getElementById('mode-btn');
+
+        // وظيفة تبديل الوقت (ليل/نهار)
+        function toggleMode() {
+            state.isNight = !state.isNight;
+            document.body.classList.toggle('night');
+            
+            if (state.isNight) {
+                modeBtn.innerText = "تحويل إلى وضع النهار ☀️";
+                formulaText.innerText = "سكر + أكسجين ⮕ طاقة + 6CO₂ + 6H₂O";
+                formulaText.style.color = "#55efc4";
+            } else {
+                modeBtn.innerText = "تحويل إلى وضع الليل 🌙";
+                formulaText.innerText = "6CO₂ + 6H₂O + الضوء ⮕ سكر + أكسجين";
+                formulaText.style.color = "#f1c40f";
+            }
+        }
+
+        // إنشاء الموارد المتساقطة (في النهار فقط)
+        function spawnResource() {
+            if (state.isNight || state.isFinished) return;
+
+            const items = ['☀️', '💧', '☁️'];
+            const res = document.createElement('div');
+            res.className = 'resource';
+            res.innerText = items[Math.floor(Math.random() * items.length)];
+            res.style.left = Math.random() * 90 + "%";
+            res.style.animationDuration = (Math.random() * 2 + 3) + "s";
+            
+            res.onclick = () => {
+                state.sugar = Math.min(100, state.sugar + 10);
+                updateUI();
+                createPopup(res.innerText + " +سكر", res.offsetLeft, res.offsetTop);
+                res.remove();
+            };
+
+            document.getElementById('game-area').appendChild(res);
+            setTimeout(() => res.remove(), 5000);
+        }
+
+        // التفاعل مع النبتة
+        function handlePlantClick() {
+            if (state.isFinished) return;
+
+            if (state.isNight) {
+                if (state.sugar >= 10) {
+                    state.sugar -= 10;
+                    state.growth += 10;
+                    createPopup("نمو! 🌳", "50%", "60%", "#2ecc71");
+                    checkWin();
+                } else {
+                    createPopup("أحتاج سكر! 🍎", "50%", "60%", "#e74c3c");
+                }
+            } else {
+                createPopup("اجمع الموارد أولاً! ☀️", "50%", "60%", "white");
+            }
+            updateUI();
+        }
+
+        function updateUI() {
+            sugarBar.style.width = state.sugar + "%";
+            growthBar.style.width = state.growth + "%";
+            
+            // تغيير شكل النبتة
+            if (state.growth >= 30 && state.growth < 70) plant.innerText = "🌿";
+            if (state.growth >= 70) plant.innerText = "🌳";
+            
+            plant.style.transform = `scale(${1 + (state.growth/100)})`;
+        }
+
+        function checkWin() {
+            if (state.growth >= 100) {
+                state.isFinished = true;
+                document.getElementById('win-overlay').style.display = 'flex';
+            }
+        }
+
+        function createPopup(txt, x, y, color="white") {
+            const p = document.createElement('div');
+            p.innerText = txt;
+            p.style.position = "fixed";
+            p.style.left = x;
+            p.style.top = y;
+            p.style.color = color;
+            p.style.fontWeight = "bold";
+            p.style.pointerEvents = "none";
+            p.style.animation = "fadeOutUp 1s forwards";
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 1000);
+        }
+
+        setInterval(spawnResource, 1500);
+
+    </script>
+
+    <style>
+        @keyframes fadeOutUp {
+            from { opacity: 1; transform: translateY(0); }
+            to { opacity: 0; transform: translateY(-50px); }
+        }
+    </style>
+</body>
+</html>
